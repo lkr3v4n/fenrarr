@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- Do not move to 1.0.0: it is an unlisted, deprecated mis-publish of older code. -->
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Fenrarr.Tests" />
+    <ProjectReference Include="..\Fenrarr.Core\Fenrarr.Core.csproj" />
+  </ItemGroup>
+</Project>
