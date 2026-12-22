@@ -171,6 +171,8 @@ public sealed class ProducedArchive
 {
     public long Id { get; set; }
 
+    public long JobId { get; set; }
+
     public string Path { get; set; } = "";
 
     public long Size { get; set; }

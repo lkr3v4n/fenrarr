@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Fenrarr.Core/Fenrarr.Core.csproj" />
     <Project Path="src/Fenrarr.Infrastructure/Fenrarr.Infrastructure.csproj" />
+    <Project Path="src/Fenrarr.Web/Fenrarr.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Fenrarr.Tests/Fenrarr.Tests.csproj" />
