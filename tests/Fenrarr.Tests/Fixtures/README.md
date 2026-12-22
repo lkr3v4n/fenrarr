@@ -5,10 +5,9 @@
 - `Zip/*.zip`: made with 7-Zip for this project. Password: `test`.
 - Traversal and RAR4 symlink archives are made during the tests by `RarPatcher`, which edits one header of a real RAR.
 
-## Still to be provided
+## Link fixtures
 
-`Rar/symlink.rar` and `Rar/hardlink.rar`, made on Linux with RARLAB `rar` 5.5 or later. The two `Rar_link_is_rejected`
-tests fail until these exist.
+`Rar/symlink.rar` and `Rar/hardlink.rar` are real RAR5 archives made on Linux with RARLAB `rar`:
 
     echo hello > target.txt
     ln -s target.txt link.txt
