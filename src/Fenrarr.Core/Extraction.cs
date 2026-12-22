@@ -14,6 +14,19 @@ public enum ExtractionStatus
 
 public readonly record struct ExtractionProgress(long BytesWritten, long? TotalBytes);
 
+/// <summary>What one job may still write. It is shared by the outer archive and everything nested in it.</summary>
+public sealed class ExtractionBudget(ExtractionLimits limits, long archiveBytes)
+{
+    public ExtractionLimits Limits { get; } = limits;
+
+    /// <summary>Size on disk of the outer archive, which the expansion ratio is measured against.</summary>
+    public long ArchiveBytes { get; } = archiveBytes;
+
+    public long BytesWritten { get; set; }
+
+    public int Entries { get; set; }
+}
+
 /// <summary>A class rather than a record, so that no generated ToString can print the password.</summary>
 public sealed class ExtractorRequest
 {
@@ -25,7 +38,7 @@ public sealed class ExtractorRequest
     /// <summary>Existing, empty directory that receives the content.</summary>
     public required string TargetDirectory { get; init; }
 
-    public required ExtractionLimits Limits { get; init; }
+    public required ExtractionBudget Budget { get; init; }
 
     public string? Password { get; init; }
 

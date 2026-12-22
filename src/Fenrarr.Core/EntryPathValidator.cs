@@ -27,8 +27,7 @@ public static class EntryPathValidator
         var full = Path.GetFullPath(Path.Combine(fullRoot, candidate));
 
         // The rules above should already guarantee this. It is checked again on the real resolved path.
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (!full.Equals(fullRoot, comparison) && !full.StartsWith(fullRoot + Path.DirectorySeparatorChar, comparison))
+        if (!PathRules.IsInside(fullRoot, full))
         {
             error = "path leaves the extraction folder";
             return false;

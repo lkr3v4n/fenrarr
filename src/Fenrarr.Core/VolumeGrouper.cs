@@ -24,6 +24,9 @@ public static partial class VolumeGrouper
     [GeneratedRegex(@"^(?<name>.+)\.z[0-9]{2}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SplitZipRegex();
 
+    /// <summary>True for any name that could be a volume of an archive.</summary>
+    public static bool IsVolume(string fileName) => !TempFileFilter.IsTemporary(fileName) && Parse(fileName) is not null;
+
     public static IReadOnlyList<ArchiveSet> Group(IEnumerable<string> fileNames) =>
         fileNames
             .Where(f => !TempFileFilter.IsTemporary(f))
@@ -69,12 +72,13 @@ public static partial class VolumeGrouper
     private static ArchiveSet? Build(Scheme scheme, List<Volume> volumes)
     {
         var name = volumes[0].BaseName;
+        var key = $"{scheme}:{name.ToUpperInvariant()}";
         var files = volumes.Select(v => v.FileName).ToList();
         var format = scheme == Scheme.Zip ? ArchiveFormat.Zip : ArchiveFormat.Rar;
 
         if (scheme == Scheme.Zip && volumes.Any(v => v.Index == 0))
         {
-            return new(name, format, files, [], "Split zip archives are not supported.");
+            return new(key, name, format, files, [], "Split zip archives are not supported.");
         }
 
         // ".s01" and the like are common in unrelated names, so they only count alongside a .rar or .rNN file.
@@ -85,10 +89,10 @@ public static partial class VolumeGrouper
 
         if (volumes.DistinctBy(v => v.Index).Count() != volumes.Count)
         {
-            return new(name, format, files, [], "Two files claim to be the same volume.");
+            return new(key, name, format, files, [], "Two files claim to be the same volume.");
         }
 
-        return new(name, format, files, scheme == Scheme.Zip ? [] : FindGaps(scheme, name, volumes));
+        return new(key, name, format, files, scheme == Scheme.Zip ? [] : FindGaps(scheme, name, volumes));
     }
 
     private static List<string> FindGaps(Scheme scheme, string name, List<Volume> volumes)

@@ -62,8 +62,8 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
     {
         private readonly byte[] _buffer = new byte[BufferSize];
         private readonly bool _isRar5 = request.Format == ArchiveFormat.Rar && RarVolumeInspector.IsRar5(request.VolumePaths[0]);
-        private readonly long _archiveBytes = request.VolumePaths.Sum(p => new FileInfo(p).Length);
-        private long _written;
+        private readonly ExtractionBudget _budget = request.Budget;
+        private readonly long _startBytes = request.Budget.BytesWritten;
         private long _nextSpaceCheck;
         private int _files;
         private long? _expectedTotal;
@@ -83,7 +83,7 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
 
             // Every entry is checked before the first byte is written.
             var plan = MakePlanCheckingPassword(archive);
-            _expectedTotal = TotalSize(plan);
+            _expectedTotal = _startBytes + TotalSize(plan);
             CheckFreeSpace();
 
             if (archive.IsSolid)
@@ -101,7 +101,7 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
             // SharpCompress skips checksums for encrypted RAR entries, and RAR5 normally stores a keyed checksum
             // that cannot be compared from outside the library. RAR4 is compared in Write.
             var verified = !(_isRar5 && plan.Any(e => e is { IsEncrypted: true, IsDirectory: false }));
-            return new(ExtractionStatus.Success, null, _written, _files, verified);
+            return new(ExtractionStatus.Success, null, _budget.BytesWritten - _startBytes, _files, verified);
         }
 
         private List<PlannedEntry> MakePlanCheckingPassword(IArchive archive)
@@ -119,15 +119,14 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
         private List<PlannedEntry> MakePlan(IArchive archive)
         {
             var plan = new List<PlannedEntry>();
-            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-            var filePaths = new HashSet<string>(comparer);
+            var filePaths = new HashSet<string>(PathRules.Comparer);
 
             foreach (var entry in archive.Entries)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (plan.Count >= request.Limits.MaxEntries)
+                if (_budget.Entries >= _budget.Limits.MaxEntries)
                 {
-                    throw new StopException(ExtractionStatus.LimitExceeded, $"The archive has more than {request.Limits.MaxEntries} entries.");
+                    throw new StopException(ExtractionStatus.LimitExceeded, $"The archive has more than {_budget.Limits.MaxEntries} entries.");
                 }
 
                 var planned = Plan(entry);
@@ -137,6 +136,7 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
                 }
 
                 plan.Add(planned);
+                _budget.Entries++;
             }
 
             return plan.Count > 0 ? plan : throw new StopException(ExtractionStatus.Corrupt, "The archive has no readable entries.");
@@ -250,6 +250,10 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
                 {
                     throw WrongPasswordOrCorrupt();
                 }
+
+                // The original may be deleted later, and a restart may trust what is in staging, so this must
+                // survive a power cut.
+                output.Flush(flushToDisk: true);
             }
 
             _files++;
@@ -288,8 +292,8 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
                     CheckLimits(read);
                     crc.Append(_buffer.AsSpan(0, read));
                     output.Write(_buffer, 0, read);
-                    _written += read;
-                    request.Progress?.Report(new(_written, _expectedTotal));
+                    _budget.BytesWritten += read;
+                    request.Progress?.Report(new(_budget.BytesWritten, _expectedTotal));
                 }
             }
 
@@ -307,14 +311,14 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
         /// <summary>Called before each write, so a limit is never passed even by one buffer.</summary>
         private void CheckLimits(int next)
         {
-            var limits = request.Limits;
-            var total = _written + next;
+            var limits = _budget.Limits;
+            var total = _budget.BytesWritten + next;
             if (total > limits.MaxTotalBytes)
             {
                 throw new StopException(ExtractionStatus.LimitExceeded, $"The archive extracts to more than {limits.MaxTotalBytes} bytes.");
             }
 
-            if (total > limits.ExpansionRatioThresholdBytes && total > _archiveBytes * limits.MaxExpansionRatio)
+            if (total > limits.ExpansionRatioThresholdBytes && total > _budget.ArchiveBytes * limits.MaxExpansionRatio)
             {
                 throw new StopException(ExtractionStatus.LimitExceeded, $"The archive expands more than {limits.MaxExpansionRatio}:1.");
             }
@@ -327,14 +331,14 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
 
         private void CheckFreeSpace()
         {
-            var spare = getFreeSpace(request.TargetDirectory) - request.Limits.FreeSpaceReserveBytes;
+            var spare = getFreeSpace(request.TargetDirectory) - _budget.Limits.FreeSpaceReserveBytes;
             if (spare < BufferSize)
             {
                 throw new StopException(ExtractionStatus.LimitExceeded, "Not enough free space.");
             }
 
             // Look again sooner when space is short, so the reserve holds between checks.
-            _nextSpaceCheck = _written + Math.Min(FreeSpaceCheckInterval, spare / 2);
+            _nextSpaceCheck = _budget.BytesWritten + Math.Min(FreeSpaceCheckInterval, spare / 2);
         }
 
         private static long? TotalSize(List<PlannedEntry> plan)
@@ -366,13 +370,6 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
         }
 
         private static StopException Unsafe(string? key, string reason) =>
-            new(ExtractionStatus.UnsafeEntry, $"Unsafe entry '{Printable(key)}': {reason}.");
-
-        /// <summary>Entry names are hostile input: keep them short and on one line in logs.</summary>
-        private static string Printable(string? key)
-        {
-            var text = string.Concat((key ?? "").Take(200).Select(c => char.IsControl(c) ? '?' : c));
-            return text.Length < (key?.Length ?? 0) ? text + "..." : text;
-        }
+            new(ExtractionStatus.UnsafeEntry, $"Unsafe entry '{SafeText.Printable(key)}': {reason}.");
     }
 }

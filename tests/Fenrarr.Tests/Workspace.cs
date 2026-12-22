@@ -90,19 +90,14 @@ public abstract class Workspace : IDisposable
     protected static void AssertStatus(ExtractionStatus expected, ExtractionReport report) =>
         Assert.True(expected == report.Result.Status, $"Expected {expected} but got {report.Result}");
 
-    /// <summary>Fails if the job left anything behind anywhere: only the inputs and an empty staging root may exist.</summary>
+    /// <summary>Fails if the job left anything behind anywhere: only the inputs may exist.</summary>
     protected void AssertNothingLeft()
     {
         Assert.Equal(["in", "out"], Names(_root));
-        Assert.All(Names(Out), n => Assert.Equal(EntryPathValidator.StagingFolderName, n));
-        AssertStagingEmpty();
+        Assert.Empty(Names(Out));
     }
 
-    protected void AssertStagingEmpty()
-    {
-        var staging = Path.Combine(Out, EntryPathValidator.StagingFolderName);
-        Assert.True(!Directory.Exists(staging) || Names(staging).Length == 0, "Staging was not cleaned up.");
-    }
+    protected void AssertStagingEmpty() => Assert.DoesNotContain(EntryPathValidator.StagingFolderName, Names(Out));
 
     protected static string[] Names(string directory) =>
         [.. Directory.EnumerateFileSystemEntries(directory).Select(e => Path.GetFileName(e)!).Order(StringComparer.Ordinal)];

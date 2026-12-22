@@ -30,7 +30,7 @@ public class PlacementTests : Workspace
         AddSimpleZip();
         var report = await RunAsync(subfolder: false);
         Assert.Equal(Path.GetFullPath(Out), report.Destination);
-        Assert.Equal([EntryPathValidator.StagingFolderName, "dir", "one.txt"], Names(Out));
+        Assert.Equal(["dir", "one.txt"], Names(Out));
         AssertStagingEmpty();
     }
 
@@ -44,7 +44,7 @@ public class PlacementTests : Workspace
         var report = await RunAsync(subfolder: false);
         Assert.Equal("a", Path.GetFileName(report.Destination));
         Assert.Equal("old", File.ReadAllText(Path.Combine(Out, clash)));
-        Assert.Equal([EntryPathValidator.StagingFolderName, "a", clash], Names(Out));
+        Assert.Equal(["a", clash], Names(Out));
     }
 
     [Theory]
