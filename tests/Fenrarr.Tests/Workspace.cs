@@ -10,7 +10,7 @@ public abstract class Workspace : IDisposable
 {
     protected static readonly ExtractionLimits TestLimits = new() { FreeSpaceReserveBytes = 0 };
 
-    private readonly string _root = Directory.CreateTempSubdirectory("fenrarr-test-").FullName;
+    protected string Root { get; } = Directory.CreateTempSubdirectory("fenrarr-test-").FullName;
 
     protected Workspace()
     {
@@ -18,13 +18,13 @@ public abstract class Workspace : IDisposable
         Directory.CreateDirectory(Out);
     }
 
-    protected string In => Path.Combine(_root, "in");
+    protected string In => Path.Combine(Root, "in");
 
-    protected string Out => Path.Combine(_root, "out");
+    protected string Out => Path.Combine(Root, "out");
 
-    public void Dispose()
+    public virtual void Dispose()
     {
-        Directory.Delete(_root, recursive: true);
+        Directory.Delete(Root, recursive: true);
         GC.SuppressFinalize(this);
     }
 
@@ -73,7 +73,8 @@ public abstract class Workspace : IDisposable
         string[]? passwords = null,
         Func<string, long>? freeSpace = null,
         IProgress<ExtractionProgress>? progress = null,
-        CancellationTokenSource? cancellation = null) =>
+        CancellationTokenSource? cancellation = null,
+        int nestedDepth = 0) =>
         new ExtractionRunner(new SharpCompressExtractor(freeSpace)).RunAsync(
             new ExtractionJob
             {
@@ -81,6 +82,7 @@ public abstract class Workspace : IDisposable
                 Archive = Assert.Single(VolumeGrouper.Group(Directory.GetFiles(In).Select(f => Path.GetFileName(f)!))),
                 OutputRoot = Out,
                 SubfolderPerArchive = subfolder,
+                NestedDepth = nestedDepth,
                 Passwords = passwords ?? [],
                 Limits = limits ?? TestLimits,
                 Progress = progress,
@@ -93,7 +95,7 @@ public abstract class Workspace : IDisposable
     /// <summary>Fails if the job left anything behind anywhere: only the inputs may exist.</summary>
     protected void AssertNothingLeft()
     {
-        Assert.Equal(["in", "out"], Names(_root));
+        Assert.Equal(["in", "out"], Names(Root));
         Assert.Empty(Names(Out));
     }
 
