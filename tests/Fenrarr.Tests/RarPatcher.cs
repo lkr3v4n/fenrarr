@@ -46,6 +46,37 @@ internal static class RarPatcher
         return true;
     });
 
+    /// <summary>Makes the first RAR5 file entry ask for a dictionary of 128 KiB times two to the given power.</summary>
+    public static byte[] SetRar5Dictionary(byte[] archive, int power) => Patch(archive, header =>
+    {
+        const int fileHeader = 2;
+        var bytes = header.ToArray();
+        var at = 4;
+        ReadVInt(bytes, ref at); // header size
+        if (ReadVInt(bytes, ref at) != fileHeader)
+        {
+            return false;
+        }
+
+        var headerFlags = ReadVInt(bytes, ref at);
+        for (var i = 0; i < ((headerFlags & 1) != 0 ? 1 : 0) + ((headerFlags & 2) != 0 ? 1 : 0); i++)
+        {
+            ReadVInt(bytes, ref at); // extra area size, data size
+        }
+
+        var fileFlags = ReadVInt(bytes, ref at);
+        ReadVInt(bytes, ref at); // unpacked size
+        ReadVInt(bytes, ref at); // attributes
+        at += ((fileFlags & 2) != 0 ? 4 : 0) + ((fileFlags & 4) != 0 ? 4 : 0); // time, checksum
+
+        var start = at;
+        var compression = (ReadVInt(bytes, ref at) & ~(15L << 10)) | ((long)power << 10);
+        Assert.Equal(2, at - start);
+        header[start] = (byte)((compression & 0x7F) | 0x80);
+        header[start + 1] = (byte)(compression >> 7);
+        return true;
+    });
+
     private delegate bool Edit(Span<byte> header);
 
     private static byte[] Patch(byte[] archive, Edit edit)

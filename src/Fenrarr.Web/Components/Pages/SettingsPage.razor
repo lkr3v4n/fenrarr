@@ -79,11 +79,14 @@
                 <button type="submit" class="button">Log out</button>
             </form>
         </div>
+        <p class="hint">Fenrarr @Version</p>
     </section>
 }
 
 @code {
     private const long GiB = 1024L * 1024 * 1024;
+
+    private static readonly string Version = typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "";
 
     private ServiceSettings? _settings;
     private int _stabilitySeconds;

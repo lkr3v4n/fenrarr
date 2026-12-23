@@ -3,6 +3,7 @@ using Fenrarr.Infrastructure;
 using Fenrarr.Infrastructure.Data;
 using Fenrarr.Infrastructure.Jobs;
 using Fenrarr.Web.Components;
+using Fenrarr.Web.Hosting;
 using Fenrarr.Web.Logging;
 using Fenrarr.Web.Security;
 using Fenrarr.Web.Services;
@@ -12,9 +13,27 @@ using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Serilog.Events;
 
+if (args is [HealthProbe.Option])
+{
+    return await HealthProbe.RunAsync(HealthProbe.FindPort(
+        Environment.GetEnvironmentVariable("ASPNETCORE_URLS"), Environment.GetEnvironmentVariable("ASPNETCORE_HTTP_PORTS")));
+}
+
 var builder = WebApplication.CreateBuilder(args);
 var section = builder.Configuration.GetSection("Fenrarr");
 var options = section.Get<FenrarrOptions>() ?? new FenrarrOptions();
+
+string? folderWarning;
+try
+{
+    ContainerSetup.ApplyUmask(ContainerSetup.ParseUmask(builder.Configuration[ContainerSetup.UmaskVariable]));
+    folderWarning = ContainerSetup.CheckFolders(options);
+}
+catch (StartupException problem)
+{
+    await Console.Error.WriteLineAsync($"Fenrarr cannot start. {problem.Message}");
+    return 1;
+}
 
 using var instance = InstanceLock.Acquire(options.ConfigPath);
 ServiceSettings settings;
@@ -40,6 +59,11 @@ await using var log = new LoggerConfiguration()
         retainedFileCountLimit: null,
         retainedFileTimeLimit: TimeSpan.FromDays(settings.LogRetentionDays))
     .CreateLogger();
+
+if (folderWarning is not null)
+{
+    log.Warning("{Warning}", folderWarning);
+}
 
 builder.Services.AddSerilog(log);
 builder.Services.AddFenrarr(options);
@@ -86,7 +110,7 @@ app.MapPost("/logout", async (HttpContext context, IAntiforgery antiforgery) =>
 try
 {
     await app.Services.GetRequiredService<AdminService>().InitialiseAsync(
-        builder.Configuration[AdminService.PasswordVariable], builder.Configuration.GetValue<bool>(AdminService.ResetVariable), Console.Out);
+        builder.Configuration[AdminService.PasswordVariable], ContainerSetup.IsYes(builder.Configuration[AdminService.ResetVariable]), Console.Out);
     await FolderSeed.RunAsync(app.Services, section.GetSection("Folders"));
     await app.Services.GetRequiredService<JobRecovery>().RunAsync();
     await app.RunAsync();

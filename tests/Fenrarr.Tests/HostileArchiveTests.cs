@@ -180,12 +180,26 @@ public class HostileArchiveTests : Workspace
     // 72-byte archives from advisory GHSA-xmfm-xg76-qx62 that ask for a 256 MiB and a 1 GiB dictionary.
     [InlineData("526172211a070100b28180510c01050800070101c496868000c63c6d612a02030b8080000480e00220c809b1cf8059000c6578652f746573742e6578650a03020058a2ce32ffc101")]
     [InlineData("526172211a070100b28180510c01050800070101c4968680000fd7ea442a02030b8080000480e00220c809b1cf8069000c6578652f746573742e6578650a03020058a2ce32ffc101")]
-    public async Task Rar_with_a_huge_dictionary_and_no_data_is_rejected_without_allocating_it(string hex)
+    public async Task Rar_with_a_huge_dictionary_and_no_data_is_rejected(string hex)
     {
         AddBytes("a.rar", Convert.FromHexString(hex));
-        var before = GC.GetTotalAllocatedBytes(precise: true);
-        AssertStatus(ExtractionStatus.Corrupt, await RunAsync());
-        AssertNothingLeft();
-        Assert.InRange(GC.GetTotalAllocatedBytes(precise: true) - before, 0, 200 * 1024 * 1024);
+        await AssertRejected(ExtractionStatus.Corrupt);
+    }
+
+    [Fact]
+    public async Task Rar_with_a_large_but_usual_dictionary_extracts()
+    {
+        const int megabytes256 = 11;
+        AddBytes("a.rar", RarPatcher.SetRar5Dictionary(File.ReadAllBytes(Fixture("Rar5.rar")), megabytes256));
+        AssertStatus(ExtractionStatus.Success, await RunAsync());
+    }
+
+    [Theory]
+    [InlineData(14)] // 2 GiB
+    [InlineData(15)] // 4 GiB
+    public async Task Rar_with_an_oversized_dictionary_is_unsupported(int power)
+    {
+        AddBytes("a.rar", RarPatcher.SetRar5Dictionary(File.ReadAllBytes(Fixture("Rar5.rar")), power));
+        await AssertRejected(ExtractionStatus.Unsupported);
     }
 }

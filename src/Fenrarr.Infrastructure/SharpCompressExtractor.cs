@@ -16,6 +16,14 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
     private const int BufferSize = 128 * 1024;
     private const long FreeSpaceCheckInterval = 64 * 1024 * 1024;
 
+    /// <summary>
+    /// The largest that fits in one array. SharpCompress allows only 64 MiB unless told otherwise, but WinRAR offers up
+    /// to 1 GiB. A tiny hostile archive can ask for this much too, which is why the container has a memory limit.
+    /// </summary>
+    private const long MaxRar5Dictionary = 1024L * 1024 * 1024;
+
+    static SharpCompressExtractor() => DictionarySizeLimits.Rar5 = MaxRar5Dictionary;
+
     private readonly Func<string, long> _getFreeSpace = getFreeSpace ?? (path => new DriveInfo(path).AvailableFreeSpace);
 
     public Task<ExtractorResult> ExtractAsync(ExtractorRequest request, CancellationToken cancellationToken) =>
@@ -44,6 +52,10 @@ public sealed class SharpCompressExtractor(Func<string, long>? getFreeSpace = nu
         SharpCompress.Common.CryptographicException => (ExtractionStatus.WrongPassword, "The password is missing or wrong"),
         IncompleteArchiveException or MultiVolumeExtractionException or MultipartStreamRequiredException =>
             (ExtractionStatus.MissingVolume, "The archive is incomplete"),
+        // The library has no separate type for this. A test fails if its wording changes.
+        InvalidFormatException when ex.Message.Contains("dictionary size", StringComparison.Ordinal)
+            || ex.Message.Contains("window size", StringComparison.Ordinal) =>
+            (ExtractionStatus.Unsupported, "The archive needs a larger dictionary than Fenrarr supports"),
         OutOfMemoryException => (ExtractionStatus.LimitExceeded, "The archive needs too much memory"),
         EndOfStreamException => (ExtractionStatus.Corrupt, "The archive is truncated"),
         IOException or UnauthorizedAccessException => (ExtractionStatus.IoError, "Reading or writing failed"),
