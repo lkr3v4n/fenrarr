@@ -274,7 +274,7 @@ public class ManagementTests : ServiceWorkspace
         var folder = await WatchAsync();
         var factory = new FailingWatcherFactory();
         var requests = Get<ScanRequests>();
-        using var service = new WatcherService(Options, Store, requests, factory, NullLogger<WatcherService>.Instance);
+        using var service = new WatcherService(Options, Store, requests, Get<WatchSignal>(), factory, NullLogger<WatcherService>.Instance);
         await service.StartAsync(TestContext.Current.CancellationToken);
         await WaitAsync(() => factory.Created.Count == 1 && requests.Take().ContainsKey(folder.Id));
 
@@ -287,6 +287,9 @@ public class ManagementTests : ServiceWorkspace
         await WaitAsync(() => requests.Take().ContainsKey(folder.Id)); // Covers the gap between the two.
         AddSimpleZip();
         await WaitAsync(() => requests.Take().TryGetValue(folder.Id, out var directories) && directories is not null);
+
+        await Folders.SetEnabledAsync(folder.Id, false); // Changes to the folders take effect without waiting either.
+        await WaitAsync(() => factory.Created[1].IsDisposed);
         await service.StopAsync(TestContext.Current.CancellationToken);
     }
 

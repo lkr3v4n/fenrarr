@@ -29,6 +29,12 @@ public sealed class ScheduleSignal
     public AsyncSignal Signal { get; } = new();
 }
 
+/// <summary>Tells the watchers that the list of folders changed, or that one of them failed.</summary>
+public sealed class WatchSignal
+{
+    public AsyncSignal Signal { get; } = new();
+}
+
 /// <summary>Collects reasons to scan before the next periodic rescan.</summary>
 public sealed class ScanRequests
 {

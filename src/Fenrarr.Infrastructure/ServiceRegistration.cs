@@ -33,6 +33,7 @@ public static class ServiceRegistration
             .AddSingleton<ExtractionRunner>()
             .AddSingleton<StabilityTracker>()
             .AddSingleton<ScheduleSignal>()
+            .AddSingleton<WatchSignal>()
             .AddSingleton<ScanRequests>()
             .AddSingleton<JobScanner>()
             .AddSingleton<JobProcessor>()

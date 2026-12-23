@@ -31,11 +31,19 @@
     [SupplyParameterFromQuery]
     private string? ReturnUrl { get; set; }
 
+    /// <summary>Only paths on this server, so that a prepared link cannot lead elsewhere after the login.</summary>
+    private string Target => ReturnUrl is ['/', not ('/' or '\\'), ..] ? ReturnUrl : "/";
+
     protected override void OnInitialized()
     {
         if (Admin.NeedsSetup)
         {
             Nav.NavigateTo("/setup");
+        }
+        else if (HttpMethods.IsGet(HttpContext.Request.Method) && Admin.IsValidSession(HttpContext.User))
+        {
+            // For example another tab of the browser that has just changed the password.
+            Nav.NavigateTo(Target);
         }
     }
 
@@ -57,8 +65,6 @@
         }
 
         await HttpContext.SignInAsync(user, new AuthenticationProperties { IsPersistent = true });
-
-        // Only paths on this server, so that a prepared link cannot lead elsewhere after the login.
-        Nav.NavigateTo(ReturnUrl is ['/', not ('/' or '\\'), ..] ? ReturnUrl : "/");
+        Nav.NavigateTo(Target);
     }
 }

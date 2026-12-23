@@ -258,6 +258,8 @@ public sealed class WebTests : Workspace
 
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(changing, HttpMethod.Get, "/settings")).StatusCode);
         AssertRedirect("/login", await SendAsync(other, HttpMethod.Get, "/settings"));
+        Assert.Equal(HttpStatusCode.OK, (await SendAsync(other, HttpMethod.Get, "/login")).StatusCode);
+        AssertRedirect("/logs", await SendAsync(changing, HttpMethod.Get, "/login?returnUrl=%2Flogs"));
         Assert.False(Get<AdminService>().IsValidSession(openPage));
         await AssertNotStoredAsync(Password, next);
     }

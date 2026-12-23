@@ -15,7 +15,7 @@ public sealed class PasswordEntry
 }
 
 public sealed class FolderService(
-    JobStore store, DataRoot dataRoot, PasswordProtector protector, JobScheduler scheduler, ScanRequests scans, ScheduleSignal schedule, TimeProvider time)
+    JobStore store, DataRoot dataRoot, PasswordProtector protector, JobScheduler scheduler, ScanRequests scans, ScheduleSignal schedule, WatchSignal watch, TimeProvider time)
 {
     public Task<List<WatchedFolder>> ListAsync() =>
         store.ReadAsync(db => db.Folders.Include(f => f.ProtectedPasswords).OrderBy(f => f.Path).ToListAsync());
@@ -45,7 +45,7 @@ public sealed class FolderService(
 
         if (problem is null)
         {
-            scans.Add(folder.Id, null);
+            Wake(folder.Id);
         }
 
         return problem;
@@ -109,7 +109,13 @@ public sealed class FolderService(
     }
 
     /// <summary>Stops watching. History is kept and no files are touched, except staging of a job that was running.</summary>
-    public Task RemoveAsync(int folderId) => store.ChangeAsync(async db =>
+    public async Task RemoveAsync(int folderId)
+    {
+        await store.ChangeAsync(db => RemoveAsync(db, folderId));
+        watch.Signal.Set();
+    }
+
+    private async Task RemoveAsync(FenrarrDbContext db, int folderId)
     {
         if (await db.Folders.FindAsync(folderId) is not { } folder)
         {
@@ -131,7 +137,7 @@ public sealed class FolderService(
         }
 
         db.Folders.Remove(folder);
-    });
+    }
 
     public void ScanNow(int folderId) => scans.Add(folderId, null);
 
@@ -139,6 +145,7 @@ public sealed class FolderService(
     {
         scans.Add(folderId, null);
         schedule.Signal.Set();
+        watch.Signal.Set();
     }
 
     private static string? ResolvePaths(WatchedFolder folder)

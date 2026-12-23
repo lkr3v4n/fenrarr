@@ -16,7 +16,7 @@ internal class WatcherFactory
 /// periodic rescan finds everything without them.
 /// </summary>
 internal sealed class WatcherService(
-    FenrarrOptions options, JobStore store, ScanRequests requests, WatcherFactory factory, ILogger<WatcherService> logger) : BackgroundService
+    FenrarrOptions options, JobStore store, ScanRequests requests, WatchSignal signal, WatcherFactory factory, ILogger<WatcherService> logger) : BackgroundService
 {
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(30);
 
@@ -24,7 +24,6 @@ internal sealed class WatcherService(
     private static readonly TimeSpan RestartDelay = TimeSpan.FromSeconds(1);
 
     private readonly Dictionary<int, Watch> _watches = [];
-    private readonly AsyncSignal _failed = new();
 
     private sealed record Watch(FileSystemWatcher Watcher, string Path, bool Recursive)
     {
@@ -52,7 +51,7 @@ internal sealed class WatcherService(
                     logger.LogError(ex, "Could not update the folder watchers. Trying again later");
                 }
 
-                if (await _failed.WaitAsync(CheckInterval, stoppingToken))
+                if (await signal.Signal.WaitAsync(CheckInterval, stoppingToken))
                 {
                     await Task.Delay(RestartDelay, stoppingToken);
                 }
@@ -108,7 +107,7 @@ internal sealed class WatcherService(
                 logger.LogWarning("File events for {Folder} were lost: {Reason}. Rescanning", folder.Path, e.GetException().Message);
                 watch.Failed = true;
                 requests.Add(folder.Id, null);
-                _failed.Set();
+                signal.Signal.Set();
             };
             watcher.EnableRaisingEvents = true;
             return watch;

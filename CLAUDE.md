@@ -1,7 +1,7 @@
 # Fenrarr
 
 Self-hosted service for Unraid that watches directories and extracts zip and rar archives. Built in phases; see
-`README.md` once Phase 4 adds it. Phases 1 (core extraction, CLI) and 2 (the service, without a UI) exist so far.
+`README.md` once Phase 4 adds it. Phases 1 (core extraction, CLI), 2 (the service) and 3 (web UI) exist so far.
 
 ## Commands
 - Build: `dotnet build`
@@ -11,6 +11,9 @@ Self-hosted service for Unraid that watches directories and extracts zip and rar
 - Run the service: `dotnet run --project src/Fenrarr.Web` with `Fenrarr__ConfigPath`, `Fenrarr__DataPath` and
   `Fenrarr__Folders__0__Path` set to temporary directories. Folders and `Fenrarr__Settings__*` are read only into an
   empty database.
+- Look at the UI: `dotnet publish src/Fenrarr.Web -c Release -o <temp dir>`, then run `Fenrarr.Web.dll` with
+  `--contentRoot=<temp dir>`. `dotnet run` in Production mode serves no styles. Without `FENRARR_ADMIN_PASSWORD`, the
+  setup code is on the console.
 - New migration: `dotnet tool restore`, then
   `dotnet ef migrations add <Name> -p src/Fenrarr.Infrastructure -s src/Fenrarr.Web -o Data/Migrations`
 - Linux behaviour (mounts, links, paths) must also be tested in `mcr.microsoft.com/dotnet/sdk:10.0` as `--user 99:100`
@@ -22,7 +25,11 @@ Self-hosted service for Unraid that watches directories and extracts zip and rar
     planning and making the final moves.
   - `Jobs/JobScanner` compares the disk with the database up to Queued. `JobScheduler` claims jobs. `JobProcessor` runs
     one to its end. `JobRecovery` repairs interrupted jobs at startup.
-- `src/Fenrarr.Web`: composition root and thin background loops over the classes above. UI arrives in Phase 3.
+- `src/Fenrarr.Web`: composition root, thin background loops, and the Blazor UI (Interactive Server, no prerendering).
+  - `Security`: single admin login, setup code, throttling, origin check. The fallback policy closes every endpoint that
+    is not marked `[AllowAnonymous]`.
+  - `Components`: pages call the services above and hold no rules. Login, setup and password are static pages, because
+    only a normal response can set cookies. `LivePage` reloads on `JobStore.Changed`.
 - `tools/Fenrarr.Cli`: manual harness for one archive.
 - Pipeline: watcher + rescan -> stability check -> volume grouping -> persisted queue -> scheduler -> extract to staging
   -> move into place -> post-action
@@ -40,6 +47,9 @@ Self-hosted service for Unraid that watches directories and extracts zip and rar
 - Never overwrite existing files.
 - Post-actions (move, delete) run only when `IntegrityVerified` is true and the job has no warnings. Encrypted RAR5 is never verified, because
   SharpCompress does not check those checksums.
+- Show file, entry and archive names through `SafeText.Printable`. Never send stored passwords to the browser.
+- No inline scripts or styles: the content security policy blocks them.
+- Delete a job only through `HistoryCleaner`: its record may be all that stops an archive from being extracted again.
 - Never log passwords or pass on library exception messages. Types that hold passwords are classes, not records.
 - Keep SharpCompress off 1.0.0: it is a deprecated mis-publish of old code. Read its advisories before upgrading.
 - Tests use temporary directories only. Do not skip or fake a required test. Ask before adding a major dependency.

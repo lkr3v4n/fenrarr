@@ -82,6 +82,7 @@ input[type="checkbox"], input[type="radio"] { width: 1.15rem; height: 1.15rem; f
 .field { display: grid; gap: .3rem; align-content: start; }
 .form { display: grid; gap: 1rem; max-width: 44rem; }
 .form fieldset { display: grid; gap: .75rem; padding: .5rem 1.1rem 1.1rem; min-width: 0; }
+.form fieldset > .button { justify-self: start; }
 .form legend { padding: 0 .4rem; margin-left: -.4rem; font-weight: 600; }
 .form input[type="number"] { max-width: 11rem; }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; align-items: end; margin-bottom: 1rem; }
