@@ -31,7 +31,7 @@ internal sealed class ScanService(
 
                 // Pending jobs are looked at every few seconds. Otherwise nothing touches the disks until the next rescan.
                 var untilFull = settings.RescanInterval - time.GetElapsedTime(lastFull!.Value);
-                wait = await store.ReadAsync(db => db.Jobs.AnyAsync(j => j.State == JobState.Pending))
+                wait = await store.ReadAsync(db => db.Jobs.AnyAsync(j => j.State == JobState.Pending && j.Folder!.Enabled))
                     ? Min(untilFull, Min(MaxRecheck, settings.StabilityPeriod))
                     : untilFull;
             }

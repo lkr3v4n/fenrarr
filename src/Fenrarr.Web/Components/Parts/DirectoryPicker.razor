@@ -1,0 +1,71 @@
+@inject DirectoryBrowser Browser
+
+<div class="picker">
+    <span class="label" id="@($"{Id}-label")">@Label</span>
+    <div class="picker-value">
+        <code class="path">@(string.IsNullOrEmpty(Value) ? "Nothing chosen" : Value)</code>
+        <button type="button" class="button" aria-expanded="@(_view is not null)" aria-describedby="@($"{Id}-label")" @onclick="Toggle">
+            @(_view is null ? "Browse" : "Close")
+        </button>
+    </div>
+    @if (_view is { } view)
+    {
+        <div class="picker-panel">
+            <div class="picker-bar">
+                <button type="button" class="button" disabled="@(view.Parent is null)" @onclick="() => Open(view.Parent)"><Icon Name="up" /> Up</button>
+                <code class="path">@view.Path</code>
+                <button type="button" class="button primary" @onclick="() => ChooseAsync(view.Path)">Use this folder</button>
+            </div>
+            @if (view.Problem is { } problem)
+            {
+                <p class="notice error" role="alert">@problem</p>
+            }
+            else if (view.Names.Count == 0)
+            {
+                <p class="muted">No folders in here.</p>
+            }
+            <ul class="picker-list">
+                @foreach (var name in view.Names)
+                {
+                    <li @key="name"><button type="button" @onclick="() => Open(Path.Combine(view.Path, name))"><Icon Name="folder" /> @name</button></li>
+                }
+            </ul>
+            @if (view.Names.Count == DirectoryBrowser.MaxNames)
+            {
+                <p class="muted">Only the first @DirectoryBrowser.MaxNames folders are shown.</p>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private DirectoryView? _view;
+
+    [Parameter, EditorRequired]
+    public string Id { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter]
+    public string? Value { get; set; }
+
+    [Parameter]
+    public EventCallback<string?> ValueChanged { get; set; }
+
+    private void Toggle() => _view = _view is not null ? null : StartingView();
+
+    private DirectoryView StartingView()
+    {
+        var view = Browser.List(Value);
+        return view.Problem is null ? view : Browser.List(null);
+    }
+
+    private void Open(string? path) => _view = Browser.List(path);
+
+    private async Task ChooseAsync(string path)
+    {
+        _view = null;
+        await ValueChanged.InvokeAsync(path);
+    }
+}

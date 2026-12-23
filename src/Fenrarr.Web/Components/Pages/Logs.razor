@@ -1,0 +1,97 @@
+@page "/logs"
+@using Serilog.Events
+@implements IDisposable
+@inject LogBuffer Buffer
+@inject LogFiles Files
+<PageTitle>Logs · Fenrarr</PageTitle>
+<h1>Logs</h1>
+<div class="filters">
+    <div class="field">
+        <label for="level">Show</label>
+        <select id="level" @bind="_level">
+            <option value="@LogEventLevel.Information">Everything</option>
+            <option value="@LogEventLevel.Warning">Warnings and errors</option>
+            <option value="@LogEventLevel.Error">Errors</option>
+        </select>
+    </div>
+    <div class="field">
+        <label for="text">Containing</label>
+        <input id="text" type="search" @bind="_text" @bind:event="oninput" />
+    </div>
+    <button type="button" class="button" aria-pressed="@_paused" @onclick="() => _paused = !_paused">@(_paused ? "Resume" : "Pause")</button>
+</div>
+<p class="muted" role="status">@(_paused ? "Paused. New lines appear when you resume." : "Live, newest first.")</p>
+<ol class="log service">
+    @foreach (var line in Visible)
+    {
+        <li class="@line.Level.ToString().ToLowerInvariant()" @key="line.Id"><time>@Format.Time(line.At.UtcDateTime)</time><span>@line.Text</span></li>
+    }
+</ol>
+@if (!Visible.Any())
+{
+    <p class="muted">No matching lines.</p>
+}
+<h2>Log files</h2>
+<ul class="list compact">
+    @foreach (var file in _files)
+    {
+        <li @key="file.Name"><a class="grow" href="@($"/logs/download/{Uri.EscapeDataString(file.Name)}")" download="@file.Name">@file.Name</a><span class="muted">@Format.Bytes(file.Length)</span></li>
+    }
+</ul>
+
+@code {
+    private const int Shown = 500;
+
+    private readonly CancellationTokenSource _closed = new();
+    private readonly List<LogLine> _lines = [];
+    private IReadOnlyList<FileInfo> _files = [];
+    private LogEventLevel _level = LogEventLevel.Information;
+    private string _text = "";
+    private bool _paused;
+
+    private IEnumerable<LogLine> Visible => _lines
+        .Where(l => l.Level >= _level && l.Text.Contains(_text, StringComparison.OrdinalIgnoreCase)).Reverse().Take(Shown);
+
+    protected override void OnInitialized()
+    {
+        _files = Files.List();
+        Read();
+        _ = FollowAsync();
+    }
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+
+    private bool Read()
+    {
+        var added = Buffer.After(_lines.Count == 0 ? 0 : _lines[^1].Id);
+        _lines.AddRange(added);
+        _lines.RemoveRange(0, Math.Max(0, _lines.Count - LogBuffer.Capacity));
+        return added.Count > 0;
+    }
+
+    private async Task FollowAsync()
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            while (await timer.WaitForNextTickAsync(_closed.Token))
+            {
+                await InvokeAsync(() =>
+                {
+                    if (!_paused && Read())
+                    {
+                        StateHasChanged();
+                    }
+                });
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The page was closed.
+        }
+    }
+}

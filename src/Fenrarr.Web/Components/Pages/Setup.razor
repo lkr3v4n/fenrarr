@@ -1,0 +1,80 @@
+@page "/setup"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout AuthLayout
+@inject AdminService Admin
+@inject LoginThrottle Throttle
+@inject NavigationManager Nav
+<PageTitle>Set up · Fenrarr</PageTitle>
+<h1>Choose the admin password</h1>
+<p class="muted">The setup code is in the container's log. A new one is made at every start.</p>
+<form method="post" @formname="setup" @onsubmit="SubmitAsync">
+    <AntiforgeryToken />
+    <label for="code">Setup code</label>
+    <input id="code" name="Code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" required autofocus maxlength="32" />
+    <label for="password">Password</label>
+    <input id="password" name="Password" type="password" autocomplete="new-password" required minlength="@AdminService.MinPasswordLength" maxlength="@AdminService.MaxPasswordLength" aria-describedby="hint" />
+    <p id="hint" class="hint">At least @AdminService.MinPasswordLength characters.</p>
+    <label for="repeat">Password again</label>
+    <input id="repeat" name="Repeat" type="password" autocomplete="new-password" required maxlength="@AdminService.MaxPasswordLength" />
+    @if (_problem is not null)
+    {
+        <p class="notice error" role="alert">@_problem</p>
+    }
+    <button type="submit" class="button primary wide">Set password</button>
+</form>
+
+@code {
+    private string? _problem;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "setup", Name = "Code")]
+    private string? Code { get; set; }
+
+    [SupplyParameterFromForm(FormName = "setup", Name = "Password")]
+    private string? Password { get; set; }
+
+    [SupplyParameterFromForm(FormName = "setup", Name = "Repeat")]
+    private string? Repeat { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (!Admin.NeedsSetup)
+        {
+            Nav.NavigateTo("/login");
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        var address = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        if (Throttle.IsBlocked(address))
+        {
+            _problem = "Too many attempts. Wait a minute and try again.";
+        }
+        else if (!Admin.IsSetupCode(Code))
+        {
+            Throttle.Fail(address);
+            _problem = "That setup code is not right.";
+        }
+        else if (AdminService.Check(Password) is { } weak)
+        {
+            _problem = weak;
+        }
+        else if (Password != Repeat)
+        {
+            _problem = "The two passwords are different.";
+        }
+        else if (await Admin.SetUpAsync(Code, Password!) is { } user)
+        {
+            await HttpContext.SignInAsync(user, new AuthenticationProperties { IsPersistent = true });
+            Nav.NavigateTo("/");
+        }
+        else
+        {
+            _problem = "Setup was completed by someone else in the meantime.";
+        }
+    }
+}

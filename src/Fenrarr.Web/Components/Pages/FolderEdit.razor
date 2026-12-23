@@ -1,0 +1,156 @@
+@page "/folders/new"
+@page "/folders/{Id:int}"
+@inject FolderService Folders
+@inject NavigationManager Nav
+<PageTitle>@(IsNew ? "Add a folder" : "Edit folder") · Fenrarr</PageTitle>
+<h1>@(IsNew ? "Add a folder" : "Edit folder")</h1>
+@if (_missing)
+{
+    <p>This folder is no longer watched. <a href="/folders">Go to folders</a></p>
+}
+else if (_folder is { } folder)
+{
+    <form class="form" @onsubmit="SaveAsync">
+        <fieldset>
+            <legend>Watch</legend>
+            @if (IsNew)
+            {
+                <DirectoryPicker Id="path" Label="Folder to watch" @bind-Value="folder.Path" />
+                <p class="hint">Archives that are already there are listed but not extracted. You can start them from History.</p>
+            }
+            else
+            {
+                <code class="path">@SafeText.Printable(folder.Path)</code>
+                <p class="hint">To watch another path, remove this folder and add the new one.</p>
+            }
+            <label class="check"><input type="checkbox" @bind="folder.Recursive" /> Include subfolders</label>
+            <label class="check"><input type="checkbox" @bind="folder.Enabled" /> Turned on</label>
+        </fieldset>
+
+        <fieldset>
+            <legend>Extract</legend>
+            <label class="check"><input type="radio" name="output" checked="@(folder.OutputLocation == OutputLocation.BesideArchive)" @onchange="() => folder.OutputLocation = OutputLocation.BesideArchive" /> Beside the archive</label>
+            <label class="check"><input type="radio" name="output" checked="@(folder.OutputLocation == OutputLocation.ChosenDirectory)" @onchange="() => folder.OutputLocation = OutputLocation.ChosenDirectory" /> To another folder</label>
+            @if (folder.OutputLocation == OutputLocation.ChosenDirectory)
+            {
+                <DirectoryPicker Id="output" Label="Output folder" @bind-Value="folder.OutputDirectory" />
+            }
+            <label class="check"><input type="checkbox" @bind="folder.SubfolderPerArchive" /> Create a folder for each archive</label>
+            <div class="field">
+                <label for="nested">Archives inside archives</label>
+                <select id="nested" @bind="folder.NestedDepth">
+                    <option value="0">Leave them packed</option>
+                    <option value="1">Extract 1 level</option>
+                    <option value="2">Extract 2 levels</option>
+                    <option value="3">Extract 3 levels</option>
+                </select>
+            </div>
+            <div class="field">
+                <label for="concurrency">Archives at the same time</label>
+                <input id="concurrency" type="number" min="1" max="32" @bind="folder.ConcurrencyLimit" />
+            </div>
+        </fieldset>
+
+        <fieldset>
+            <legend>Afterwards</legend>
+            <p class="hint">Only when everything was extracted, checked and put in place. Otherwise the archive stays.</p>
+            @foreach (var (action, text) in new[] { (PostAction.Keep, "Keep the archive"), (PostAction.Move, "Move the archive"), (PostAction.Delete, "Delete the archive") })
+            {
+                <label class="check"><input type="radio" name="action" checked="@(folder.PostAction == action)" @onchange="() => folder.PostAction = action" /> @text</label>
+            }
+            @if (folder.PostAction == PostAction.Move)
+            {
+                <DirectoryPicker Id="move" Label="Move archives to" @bind-Value="folder.MoveToDirectory" />
+            }
+            @if (folder.PostAction == PostAction.Delete && !_wasDelete)
+            {
+                <label class="check notice warn"><input type="checkbox" @bind="_deleteConfirmed" /> I understand that all volumes of the archive are deleted for good.</label>
+            }
+        </fieldset>
+
+        <fieldset>
+            <legend>Archive passwords</legend>
+            <p class="hint">Tried from top to bottom. Stored passwords are encrypted and cannot be shown.</p>
+            <ol class="passwords">
+                @foreach (var entry in _passwords)
+                {
+                    var position = _passwords.IndexOf(entry);
+                    <li @key="entry">
+                        @if (entry.StoredId is null)
+                        {
+                            <input class="grow" type="password" autocomplete="new-password" aria-label="@($"New password {position + 1}")" @bind="entry.NewValue" />
+                        }
+                        else
+                        {
+                            <span class="grow">Stored password</span>
+                        }
+                        <button type="button" class="button square" aria-label="Move up" disabled="@(position == 0)" @onclick="() => Swap(position, position - 1)"><Icon Name="up" /></button>
+                        <button type="button" class="button square" aria-label="Move down" disabled="@(position == _passwords.Count - 1)" @onclick="() => Swap(position, position + 1)"><Icon Name="down" /></button>
+                        <button type="button" class="button" @onclick="() => _passwords.Remove(entry)">Remove</button>
+                    </li>
+                }
+            </ol>
+            <button type="button" class="button" @onclick="() => _passwords.Add(new PasswordEntry())">Add a password</button>
+        </fieldset>
+
+        @if (_problem is not null)
+        {
+            <p class="notice error" role="alert">@_problem</p>
+        }
+        <div class="actions">
+            <button type="submit" class="button primary">@(IsNew ? "Add folder" : "Save")</button>
+            <a class="button" href="/folders">Cancel</a>
+        </div>
+    </form>
+}
+
+@code {
+    private WatchedFolder? _folder;
+    private List<PasswordEntry> _passwords = [];
+    private bool _missing;
+    private bool _wasDelete;
+    private bool _deleteConfirmed;
+    private string? _problem;
+
+    [Parameter]
+    public int? Id { get; set; }
+
+    private bool IsNew => Id is null;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsNew)
+        {
+            _folder = new WatchedFolder();
+            return;
+        }
+
+        _folder = (await Folders.ListAsync()).SingleOrDefault(f => f.Id == Id);
+        _missing = _folder is null;
+        _wasDelete = _folder?.PostAction == PostAction.Delete;
+        _passwords = [.. (_folder?.ProtectedPasswords ?? []).OrderBy(p => p.Order).Select(p => new PasswordEntry { StoredId = p.Id })];
+    }
+
+    private void Swap(int a, int b) => (_passwords[a], _passwords[b]) = (_passwords[b], _passwords[a]);
+
+    private async Task SaveAsync()
+    {
+        if (string.IsNullOrEmpty(_folder!.Path))
+        {
+            _problem = "Choose a folder to watch.";
+            return;
+        }
+
+        if (_folder.PostAction == PostAction.Delete && !_wasDelete && !_deleteConfirmed)
+        {
+            _problem = "Confirm that archives may be deleted, or choose something else.";
+            return;
+        }
+
+        _problem = IsNew ? await Folders.AddAsync(_folder, _passwords) : await Folders.UpdateAsync(_folder, _passwords);
+        if (_problem is null)
+        {
+            Nav.NavigateTo("/folders");
+        }
+    }
+}

@@ -11,20 +11,28 @@ public sealed class JobStore(IDbContextFactory<FenrarrDbContext> factory) : IDis
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    /// <summary>Raised after every saved change, on the thread that made it. Handlers must return at once.</summary>
+    public event Action? Changed;
+
     public async Task<T> ChangeAsync<T>(Func<FenrarrDbContext, Task<T>> change)
     {
         // Not cancellable on purpose: a job's outcome must be saved even during shutdown.
         await _gate.WaitAsync();
+        var changed = false;
         try
         {
             await using var db = await factory.CreateDbContextAsync();
             var result = await change(db);
-            await db.SaveChangesAsync();
+            changed = await db.SaveChangesAsync() > 0;
             return result;
         }
         finally
         {
             _gate.Release();
+            if (changed)
+            {
+                Changed?.Invoke();
+            }
         }
     }
 

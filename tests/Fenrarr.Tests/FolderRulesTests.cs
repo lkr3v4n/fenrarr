@@ -9,7 +9,7 @@ public class FolderRulesTests : ServiceWorkspace
     {
         var folder = new WatchedFolder { Path = path };
         configure?.Invoke(folder);
-        return Get<FolderService>().AddAsync(folder, []);
+        return Get<FolderService>().AddAsync(folder, Array.Empty<string>());
     }
 
     [Fact]

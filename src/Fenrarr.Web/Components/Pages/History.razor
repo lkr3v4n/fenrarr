@@ -1,0 +1,135 @@
+@page "/history"
+@inherits LivePage
+@inject JobQueries Queries
+@inject FolderService Folders
+@inject NavigationManager Nav
+<PageTitle>History · Fenrarr</PageTitle>
+<h1>History</h1>
+<div class="filters" role="search">
+    <div class="field">
+        <label for="name">Name</label>
+        <input id="name" type="search" value="@Name" @onchange="@(e => Filter("name", e.Value))" />
+    </div>
+    <div class="field">
+        <label for="state">State</label>
+        <select id="state" value="@State" @onchange="@(e => Filter("state", e.Value))">
+            <option value="">All</option>
+            @foreach (var state in Enum.GetNames<JobState>())
+            {
+                <option value="@state">@(state == nameof(JobState.WaitingForVolumes) ? "Waiting for volumes" : state)</option>
+            }
+        </select>
+    </div>
+    <div class="field">
+        <label for="folder">Folder</label>
+        <select id="folder" value="@Folder" @onchange="@(e => Filter("folder", e.Value))">
+            <option value="">All</option>
+            @foreach (var folder in _folders)
+            {
+                <option value="@folder.Id">@SafeText.Printable(folder.Path)</option>
+            }
+        </select>
+    </div>
+    <div class="field">
+        <label for="from">From</label>
+        <input id="from" type="date" value="@From" @onchange="@(e => Filter("from", e.Value))" />
+    </div>
+    <div class="field">
+        <label for="to">To</label>
+        <input id="to" type="date" value="@To" @onchange="@(e => Filter("to", e.Value))" />
+    </div>
+    @if (IsFiltered)
+    {
+        <a class="button" href="/history">Clear filters</a>
+    }
+</div>
+
+@if (_loaded)
+{
+    @if (_total == 0)
+    {
+        <p class="muted">@(IsFiltered ? "No jobs match these filters." : "No jobs yet.")</p>
+    }
+    <ul class="list">
+        @foreach (var job in _jobs)
+        {
+            <li @key="job.Id">
+                <StateBadge Job="job" />
+                <div class="grow">
+                    <a class="title" href="@($"/jobs/{job.Id}")">@SafeText.Printable(job.Name)</a>
+                    <p class="muted">@job.Message</p>
+                </div>
+                <time class="muted">@Format.Time(job.StateChangedUtc)</time>
+            </li>
+        }
+    </ul>
+    @if (_total > PageSize)
+    {
+        <nav class="pager" aria-label="Pages">
+            <button type="button" class="button" disabled="@(Current <= 1)" @onclick="() => GoTo(Current - 1)">Newer</button>
+            <span>Page @Current of @Pages, @_total jobs</span>
+            <button type="button" class="button" disabled="@(Current >= Pages)" @onclick="() => GoTo(Current + 1)">Older</button>
+        </nav>
+    }
+}
+
+@code {
+    private const int PageSize = 50;
+
+    private bool _loaded;
+    private List<Job> _jobs = [];
+    private List<WatchedFolder> _folders = [];
+    private int _total;
+
+    [SupplyParameterFromQuery]
+    private string? Name { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? State { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Folder { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? From { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? To { get; set; }
+
+    [SupplyParameterFromQuery(Name = "page")]
+    private string? PageNumber { get; set; }
+
+    private bool IsFiltered => new[] { Name, State, Folder, From, To }.Any(v => !string.IsNullOrEmpty(v));
+
+    private int Pages => Math.Max(1, (_total + PageSize - 1) / PageSize);
+
+    private int Current => int.TryParse(PageNumber, CultureInfo.InvariantCulture, out var page) ? Math.Clamp(page, 1, 1_000_000) : 1;
+
+    protected override async Task LoadAsync()
+    {
+        _folders = await Folders.ListAsync();
+        var filter = new HistoryFilter(
+            Enum.TryParse<JobState>(State, out var state) ? state : null,
+            int.TryParse(Folder, CultureInfo.InvariantCulture, out var folder) ? folder : null,
+            Name,
+            Day(From),
+            Day(To)?.AddDays(1));
+        (_jobs, _total) = await Queries.HistoryAsync(filter, (Current - 1) * PageSize, PageSize);
+        _loaded = true;
+    }
+
+    /// <summary>Start of a day in the server's time zone.</summary>
+    private static DateTime? Day(string? text) =>
+        DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var day) && day.Year is > 1 and < 9999
+            ? day.ToUniversalTime()
+            : null;
+
+    private void Filter(string key, object? value) =>
+        Nav.NavigateTo(Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            [key] = value is string { Length: > 0 } text ? text : null,
+            ["page"] = null,
+        }));
+
+    private void GoTo(int page) => Nav.NavigateTo(Nav.GetUriWithQueryParameter("page", page));
+}

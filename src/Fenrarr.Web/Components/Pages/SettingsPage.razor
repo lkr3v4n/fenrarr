@@ -1,0 +1,118 @@
+@page "/settings"
+@inject SettingsService Service
+<PageTitle>Settings · Fenrarr</PageTitle>
+<h1>Settings</h1>
+@if (_settings is { } settings)
+{
+    <form class="form" @onsubmit="SaveAsync">
+        <fieldset>
+            <legend>Work</legend>
+            <div class="field">
+                <label for="global">Archives at the same time, in all folders</label>
+                <input id="global" type="number" min="1" max="32" @bind="settings.GlobalConcurrency" />
+            </div>
+            <div class="field">
+                <label for="stability">Seconds without changes before an archive counts as complete</label>
+                <input id="stability" type="number" min="1" @bind="_stabilitySeconds" />
+                <p class="hint">Raise this if your downloader often pauses.</p>
+            </div>
+            <div class="field">
+                <label for="rescan">Minutes between full scans</label>
+                <input id="rescan" type="number" min="1" @bind="_rescanMinutes" />
+            </div>
+            <div class="field">
+                <label for="missing">Hours to wait for a missing volume</label>
+                <input id="missing" type="number" min="1" @bind="_missingHours" />
+            </div>
+        </fieldset>
+        <fieldset>
+            <legend>Limits for each archive</legend>
+            <p class="hint">These stop archives that are built to fill the disk.</p>
+            <div class="field">
+                <label for="total">Largest extracted size (GiB)</label>
+                <input id="total" type="number" min="1" @bind="_totalGiB" />
+            </div>
+            <div class="field">
+                <label for="entries">Most files and folders</label>
+                <input id="entries" type="number" min="1" @bind="settings.MaxEntries" />
+            </div>
+            <div class="field">
+                <label for="ratio">Highest expansion (times the archive size)</label>
+                <input id="ratio" type="number" min="1" step="any" @bind="settings.MaxExpansionRatio" />
+            </div>
+            <div class="field">
+                <label for="reserve">Free space to keep (GiB)</label>
+                <input id="reserve" type="number" min="0" @bind="_reserveGiB" />
+            </div>
+        </fieldset>
+        <fieldset>
+            <legend>Records</legend>
+            <div class="field">
+                <label for="history">Days to keep history</label>
+                <input id="history" type="number" min="0" @bind="settings.HistoryRetentionDays" />
+                <p class="hint">0 keeps it forever. A job is always kept while its archive is on disk.</p>
+            </div>
+            <div class="field">
+                <label for="logs">Days to keep log files</label>
+                <input id="logs" type="number" min="1" @bind="settings.LogRetentionDays" />
+                <p class="hint">Applies after a restart.</p>
+            </div>
+        </fieldset>
+        @if (_problem is not null)
+        {
+            <p class="notice error" role="alert">@_problem</p>
+        }
+        else if (_saved)
+        {
+            <p class="notice ok" role="status">Saved.</p>
+        }
+        <div class="actions"><button type="submit" class="button primary">Save</button></div>
+    </form>
+
+    <section>
+        <h2>This browser</h2>
+        <div class="actions">
+            <button type="button" class="button" data-theme-toggle>Switch between dark and light</button>
+            <a class="button" href="/password">Change password</a>
+            <form method="post" action="/logout">
+                <AntiforgeryToken />
+                <button type="submit" class="button">Log out</button>
+            </form>
+        </div>
+    </section>
+}
+
+@code {
+    private const long GiB = 1024L * 1024 * 1024;
+
+    private ServiceSettings? _settings;
+    private int _stabilitySeconds;
+    private int _rescanMinutes;
+    private int _missingHours;
+    private int _totalGiB;
+    private int _reserveGiB;
+    private bool _saved;
+    private string? _problem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var settings = await Service.GetAsync();
+        _stabilitySeconds = (int)settings.StabilityPeriod.TotalSeconds;
+        _rescanMinutes = Math.Max(1, (int)settings.RescanInterval.TotalMinutes);
+        _missingHours = Math.Max(1, (int)settings.MissingVolumeTimeout.TotalHours);
+        _totalGiB = (int)Math.Max(1, settings.MaxTotalBytes / GiB);
+        _reserveGiB = (int)(settings.FreeSpaceReserveBytes / GiB);
+        _settings = settings;
+    }
+
+    private async Task SaveAsync()
+    {
+        _settings!.StabilityPeriod = TimeSpan.FromSeconds(_stabilitySeconds);
+        _settings.RescanInterval = TimeSpan.FromMinutes(_rescanMinutes);
+        _settings.MissingVolumeTimeout = TimeSpan.FromHours(_missingHours);
+        _settings.MaxTotalBytes = _totalGiB * GiB;
+        _settings.FreeSpaceReserveBytes = _reserveGiB * GiB;
+        _problem = await Service.SaveAsync(_settings);
+        _saved = _problem is null;
+    }
+}

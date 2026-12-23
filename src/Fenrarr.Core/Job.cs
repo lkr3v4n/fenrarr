@@ -84,6 +84,10 @@ public sealed class Job
 
     public bool IntegrityVerified { get; set; }
 
+    /// <summary>False once the archive has left the disk, or a newer job covers it. Until then the job must be kept,
+    /// because it is what stops the archive from being extracted again.</summary>
+    public bool ArchivePresent { get; set; } = true;
+
     /// <summary>Set only once the content is verified and in place.</summary>
     public bool PostActionPending { get; set; }
 

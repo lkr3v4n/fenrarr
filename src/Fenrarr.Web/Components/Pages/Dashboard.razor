@@ -1,0 +1,175 @@
+@page "/"
+@inherits LivePage
+@inject JobQueries Queries
+@inject JobService Jobs
+@inject FolderService Folders
+@inject TimeProvider Clock
+<PageTitle>Dashboard · Fenrarr</PageTitle>
+<h1>Dashboard</h1>
+
+@if (_problem is not null)
+{
+    <p class="notice error" role="alert">@_problem</p>
+}
+
+@if (_loaded && !_hasFolders)
+{
+    <section class="empty">
+        <h2>No folders are watched yet</h2>
+        <p>Choose a directory, and Fenrarr extracts the archives that arrive in it.</p>
+        <a class="button primary" href="/folders/new">Add a folder</a>
+    </section>
+}
+else if (_loaded)
+{
+    <section>
+        <h2>Extracting</h2>
+        @if (!Running.Any())
+        {
+            <p class="muted">Nothing is being extracted.</p>
+        }
+        @foreach (var job in Running)
+        {
+            var progress = Jobs.Progress.GetValueOrDefault(job.Id);
+            <article class="card running" @key="job.Id">
+                <div class="row">
+                    <a class="title" href="@($"/jobs/{job.Id}")">@SafeText.Printable(job.Name)</a>
+                    <ConfirmButton Text="Cancel" Question="Cancel it?" OnConfirm="() => Jobs.CancelAsync(job.Id)" />
+                </div>
+                @if (progress.TotalBytes is > 0 and var total)
+                {
+                    <progress max="100" value="@Percent(progress.BytesWritten, total)" aria-label="@($"Progress of {SafeText.Printable(job.Name)}")"></progress>
+                    <p class="figures">
+                        <strong>@Percent(progress.BytesWritten, total)%</strong>
+                        <span>@Format.Bytes(progress.BytesWritten) of @Format.Bytes(total)</span>
+                        <span>@Speed(job.Id)</span>
+                    </p>
+                }
+                else
+                {
+                    <progress aria-label="@($"Progress of {SafeText.Printable(job.Name)}")"></progress>
+                    <p class="figures"><span>@(progress.BytesWritten > 0 ? Format.Bytes(progress.BytesWritten) : "Starting")</span></p>
+                }
+            </article>
+        }
+    </section>
+
+    <section>
+        <h2>Up next @if (WaitingCount > 0) { <span class="count">@WaitingCount</span> }</h2>
+        @if (WaitingCount == 0)
+        {
+            <p class="muted">The queue is empty.</p>
+        }
+        <ul class="list">
+            @foreach (var job in _active.Where(j => j.State != JobState.Extracting))
+            {
+                <li @key="job.Id">
+                    <StateBadge Job="job" />
+                    <div class="grow">
+                        <a class="title" href="@($"/jobs/{job.Id}")">@SafeText.Printable(job.Name)</a>
+                        <p class="muted">@Explain(job)</p>
+                    </div>
+                    <ConfirmButton Text="Cancel" Question="Cancel it?" OnConfirm="() => Jobs.CancelAsync(job.Id)" />
+                </li>
+            }
+        </ul>
+        @if (_active.Count == ActiveLimit)
+        {
+            <p class="muted">Only the first @ActiveLimit are shown.</p>
+        }
+    </section>
+
+    <section>
+        <h2>Recent results</h2>
+        @if (_recent.Count == 0)
+        {
+            <p class="muted">No results yet.</p>
+        }
+        <ul class="list">
+            @foreach (var job in _recent)
+            {
+                <li @key="job.Id">
+                    <StateBadge Job="job" />
+                    <div class="grow">
+                        <a class="title" href="@($"/jobs/{job.Id}")">@SafeText.Printable(job.Name)</a>
+                        <p class="muted">@job.Message</p>
+                    </div>
+                    <time class="muted">@Format.Time(job.StateChangedUtc)</time>
+                    @if (job.State != JobState.Completed && job.ArchivePresent && job.FolderId is not null)
+                    {
+                        <button type="button" class="button" @onclick="() => RetryAsync(job.Id)">Retry</button>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    private const int ActiveLimit = 100;
+
+    private readonly Dictionary<long, (long Bytes, long At, double Speed)> _speeds = [];
+    private bool _loaded;
+    private bool _hasFolders;
+    private List<Job> _active = [];
+    private List<Job> _recent = [];
+    private Dictionary<JobState, int> _counts = [];
+    private string? _problem;
+
+    private IEnumerable<Job> Running => _active.Where(j => j.State == JobState.Extracting);
+
+    private int WaitingCount => _counts.Where(c => Job.IsActive(c.Key) && c.Key != JobState.Extracting).Sum(c => c.Value);
+
+    protected override bool IsMoving => Running.Any();
+
+    protected override async Task LoadAsync()
+    {
+        _hasFolders = (await Folders.ListAsync()).Count > 0;
+        _active = await Queries.ActiveAsync(ActiveLimit);
+        _recent = await Queries.RecentAsync(10);
+        _counts = await Queries.CountAsync();
+        _loaded = true;
+    }
+
+    protected override void Tick()
+    {
+        foreach (var (id, progress) in Jobs.Progress)
+        {
+            var now = Clock.GetTimestamp();
+            if (!_speeds.TryGetValue(id, out var last))
+            {
+                _speeds[id] = (progress.BytesWritten, now, 0);
+                continue;
+            }
+
+            var seconds = Clock.GetElapsedTime(last.At, now).TotalSeconds;
+            if (seconds < 0.8)
+            {
+                continue;
+            }
+
+            // The count goes back when another password is tried.
+            var current = Math.Max(0, progress.BytesWritten - last.Bytes) / seconds;
+            _speeds[id] = (progress.BytesWritten, now, last.Speed == 0 ? current : (last.Speed * 0.6) + (current * 0.4));
+        }
+
+        foreach (var ended in _speeds.Keys.Except(Jobs.Progress.Keys).ToList())
+        {
+            _speeds.Remove(ended);
+        }
+    }
+
+    private static int Percent(long done, long total) => (int)Math.Clamp(done * 100.0 / total, 0, 100);
+
+    private string Speed(long id) => _speeds.TryGetValue(id, out var speed) && speed.Speed > 0 ? $"{Format.Bytes(speed.Speed)}/s" : "";
+
+    private static string? Explain(Job job) => job switch
+    {
+        { Folder.Enabled: false } => "On hold: its folder is turned off.",
+        { State: JobState.Queued } => "Waiting for a free slot.",
+        { State: JobState.Pending } => "Waiting until the files stop changing.",
+        _ => job.Message,
+    };
+
+    private async Task RetryAsync(long id) => _problem = await Jobs.RetryAsync(id);
+}

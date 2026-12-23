@@ -1,0 +1,66 @@
+@page "/folders"
+@inherits LivePage
+@inject FolderService Folders
+@inject FolderStatus Status
+<PageTitle>Folders · Fenrarr</PageTitle>
+<div class="heading">
+    <h1>Folders</h1>
+    <div class="actions"><a class="button primary" href="/folders/new">Add a folder</a></div>
+</div>
+@if (_folders is { Count: 0 })
+{
+    <p class="muted">No folders are watched yet.</p>
+}
+@foreach (var folder in _folders ?? [])
+{
+    var last = Status.Get(folder.Id);
+    <article class="card @(folder.Enabled ? "" : "off")" @key="folder.Id">
+        <div class="row">
+            <code class="path title">@SafeText.Printable(folder.Path)</code>
+            <label class="switch">
+                <input type="checkbox" checked="@folder.Enabled" @onchange="e => Folders.SetEnabledAsync(folder.Id, e.Value is true)" />
+                <span>@(folder.Enabled ? "On" : "Off")</span>
+            </label>
+        </div>
+        <p class="muted">@Describe(folder)</p>
+        @if (folder.Enabled && last?.Problem is { } problem)
+        {
+            <p class="notice error">@problem It is tried again at the next scan.</p>
+        }
+        <div class="row foot">
+            <span class="muted">@(last is { } scan ? $"Last scan {Format.Time(scan.AtUtc)}" : "Not scanned yet")</span>
+            <div class="actions">
+                <button type="button" class="button" disabled="@(!folder.Enabled)" @onclick="() => Folders.ScanNow(folder.Id)">Scan now</button>
+                <a class="button" href="@($"/folders/{folder.Id}")">Edit</a>
+                <ConfirmButton Text="Remove" Question="Stop watching?" OnConfirm="() => Folders.RemoveAsync(folder.Id)" />
+            </div>
+        </div>
+    </article>
+}
+@if (_folders is { Count: > 0 })
+{
+    <p class="muted">Removing a folder only stops watching it. No files are touched.</p>
+}
+
+@code {
+    private List<WatchedFolder>? _folders;
+
+    /// <summary>Scan times are not in the database.</summary>
+    protected override bool IsMoving => true;
+
+    protected override async Task LoadAsync() => _folders = await Folders.ListAsync();
+
+    private static string Describe(WatchedFolder folder) => string.Join(" · ", new[]
+    {
+        folder.Recursive ? "With subfolders" : "Without subfolders",
+        folder.OutputLocation == OutputLocation.BesideArchive ? "Extracts beside the archive" : $"Extracts to {SafeText.Printable(folder.OutputDirectory)}",
+        folder.PostAction switch
+        {
+            PostAction.Move => $"Then moves the archive to {SafeText.Printable(folder.MoveToDirectory)}",
+            PostAction.Delete => "Then deletes the archive",
+            _ => "Keeps the archive",
+        },
+        folder.NestedDepth > 0 ? $"Inner archives to depth {folder.NestedDepth}" : null,
+        folder.ProtectedPasswords.Count > 0 ? $"{folder.ProtectedPasswords.Count} password(s)" : null,
+    }.OfType<string>());
+}

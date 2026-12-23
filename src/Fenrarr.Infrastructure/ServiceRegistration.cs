@@ -39,7 +39,12 @@ public static class ServiceRegistration
             .AddSingleton<JobRecovery>()
             .AddSingleton<JobScheduler>()
             .AddSingleton<JobService>()
-            .AddSingleton<FolderService>();
+            .AddSingleton<FolderStatus>()
+            .AddSingleton<FolderService>()
+            .AddSingleton<SettingsService>()
+            .AddSingleton<HistoryCleaner>()
+            .AddSingleton<JobQueries>()
+            .AddSingleton<DirectoryBrowser>();
     }
 
     public static DbContextOptionsBuilder UseFenrarrDatabase(this DbContextOptionsBuilder builder, FenrarrOptions options) =>

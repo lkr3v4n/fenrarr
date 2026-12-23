@@ -1,0 +1,74 @@
+@page "/jobs/{Id:long}"
+@inherits LivePage
+@inject JobQueries Queries
+@inject JobService Jobs
+<PageTitle>@(_job is null ? "Job" : SafeText.Printable(_job.Name)) · Fenrarr</PageTitle>
+@if (_loaded && _job is null)
+{
+    <h1>Job not found</h1>
+    <p>It may have been removed from the history. <a href="/history">Go to history</a></p>
+}
+else if (_job is { } job)
+{
+    <div class="heading">
+        <h1>@SafeText.Printable(job.Name)</h1>
+        <StateBadge Job="job" />
+        <div class="actions">
+            @if (Job.IsActive(job.State))
+            {
+                <ConfirmButton Text="Cancel" Question="Cancel it?" OnConfirm="() => Jobs.CancelAsync(job.Id)" />
+            }
+            else if (job.FolderId is not null)
+            {
+                <button type="button" class="button" @onclick="RetryAsync">@(job.State == JobState.Completed ? "Extract again" : "Retry")</button>
+            }
+        </div>
+    </div>
+    @if (_problem is not null)
+    {
+        <p class="notice error" role="alert">@_problem</p>
+    }
+    <dl class="facts">
+        <dt>Status</dt><dd>@job.Message</dd>
+        <dt>Archive folder</dt><dd><code class="path">@SafeText.Printable(job.Directory)</code></dd>
+        @if (job.Destination is not null && job.State == JobState.Completed)
+        {
+            <dt>Extracted to</dt><dd><code class="path">@SafeText.Printable(job.Destination)</code></dd>
+            <dt>Content</dt><dd>@job.FilesWritten file(s), @Format.Bytes(job.BytesWritten)</dd>
+            <dt>Checksums</dt><dd>@(job.IntegrityVerified ? "All correct" : "Could not be checked")</dd>
+        }
+        <dt>Found</dt><dd>@Format.Time(job.CreatedUtc)</dd>
+        <dt>Last change</dt><dd>@Format.Time(job.StateChangedUtc)</dd>
+    </dl>
+    <h2>Volumes <span class="count">@job.Volumes.Count</span></h2>
+    <ul class="list compact">
+        @foreach (var volume in job.Volumes)
+        {
+            <li @key="volume.Id"><code class="path grow">@SafeText.Printable(volume.FileName)</code><span class="muted">@Format.Bytes(volume.Size)</span></li>
+        }
+    </ul>
+    <h2>Job log</h2>
+    <ol class="log">
+        @foreach (var item in job.Events)
+        {
+            <li class="@item.Level.ToString().ToLowerInvariant()" @key="item.Id"><time>@Format.Time(item.AtUtc)</time><span>@item.Message</span></li>
+        }
+    </ol>
+}
+
+@code {
+    private bool _loaded;
+    private Job? _job;
+    private string? _problem;
+
+    [Parameter]
+    public long Id { get; set; }
+
+    protected override async Task LoadAsync()
+    {
+        _job = await Queries.FindAsync(Id);
+        _loaded = true;
+    }
+
+    private async Task RetryAsync() => _problem = await Jobs.RetryAsync(Id);
+}

@@ -5,15 +5,26 @@ using Fenrarr.Infrastructure.Jobs;
 
 namespace Fenrarr.Web.Services;
 
+/// <summary>Lets a test supply a watcher that fails on demand.</summary>
+internal class WatcherFactory
+{
+    public virtual FileSystemWatcher Create(string path) => new(path);
+}
+
 /// <summary>
 /// Turns file events into early scans. Events are only a hint: on Unraid they can be missing altogether, and the
 /// periodic rescan finds everything without them.
 /// </summary>
-internal sealed class WatcherService(FenrarrOptions options, JobStore store, ScanRequests requests, ILogger<WatcherService> logger) : BackgroundService
+internal sealed class WatcherService(
+    FenrarrOptions options, JobStore store, ScanRequests requests, WatcherFactory factory, ILogger<WatcherService> logger) : BackgroundService
 {
     private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(30);
 
+    /// <summary>Keeps a watcher that fails again and again from causing constant rescans.</summary>
+    private static readonly TimeSpan RestartDelay = TimeSpan.FromSeconds(1);
+
     private readonly Dictionary<int, Watch> _watches = [];
+    private readonly AsyncSignal _failed = new();
 
     private sealed record Watch(FileSystemWatcher Watcher, string Path, bool Recursive)
     {
@@ -41,7 +52,10 @@ internal sealed class WatcherService(FenrarrOptions options, JobStore store, Sca
                     logger.LogError(ex, "Could not update the folder watchers. Trying again later");
                 }
 
-                await Task.Delay(CheckInterval, stoppingToken);
+                if (await _failed.WaitAsync(CheckInterval, stoppingToken))
+                {
+                    await Task.Delay(RestartDelay, stoppingToken);
+                }
             }
         }
         finally
@@ -81,12 +95,10 @@ internal sealed class WatcherService(FenrarrOptions options, JobStore store, Sca
         FileSystemWatcher? watcher = null;
         try
         {
-            watcher = new FileSystemWatcher(folder.Path)
-            {
-                IncludeSubdirectories = folder.Recursive,
-                InternalBufferSize = 64 * 1024,
-                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite,
-            };
+            watcher = factory.Create(folder.Path);
+            watcher.IncludeSubdirectories = folder.Recursive;
+            watcher.InternalBufferSize = 64 * 1024;
+            watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite;
             var watch = new Watch(watcher, folder.Path, folder.Recursive);
             watcher.Created += (_, e) => OnChange(folder, e.FullPath, mayBeDirectory: true);
             watcher.Renamed += (_, e) => OnChange(folder, e.FullPath, mayBeDirectory: true);
@@ -96,6 +108,7 @@ internal sealed class WatcherService(FenrarrOptions options, JobStore store, Sca
                 logger.LogWarning("File events for {Folder} were lost: {Reason}. Rescanning", folder.Path, e.GetException().Message);
                 watch.Failed = true;
                 requests.Add(folder.Id, null);
+                _failed.Set();
             };
             watcher.EnableRaisingEvents = true;
             return watch;

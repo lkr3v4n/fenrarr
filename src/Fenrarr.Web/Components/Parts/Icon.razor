@@ -1,0 +1,20 @@
+<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">@((MarkupString)Shape)</svg>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    // Fixed markup chosen by name. No outside text reaches it.
+    private string Shape => Name switch
+    {
+        "logo" => """<path d="M4 9 7 3l5 4 5-4 3 6-3 9-5 3-5-3z"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/>""",
+        "dashboard" => """<path d="M4 13h6V4H4zM14 20h6V4h-6zM4 20h6v-3H4z"/>""",
+        "folder" => """<path d="M3 6h6l2 2h10v11H3z"/>""",
+        "history" => """<path d="M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4.5l3 2"/>""",
+        "logs" => """<path d="M5 6h14M5 10h9M5 14h14M5 18h7"/>""",
+        "settings" => """<path d="M5 7h8M17 7h2M5 17h2M11 17h8"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>""",
+        "up" => """<path d="M12 19V6M6 12l6-6 6 6"/>""",
+        "down" => """<path d="M12 5v13M6 12l6 6 6-6"/>""",
+        _ => "",
+    };
+}

@@ -1,0 +1,32 @@
+@inherits LayoutComponentBase
+<a class="skip" href="@($"{new Uri(Nav.Uri).PathAndQuery}#main")">Skip to content</a>
+<div class="shell">
+    <nav class="nav" aria-label="Main">
+        <a class="brand" href="/"><Icon Name="logo" /><span>Fenrarr</span></a>
+        <NavLink href="/" Match="NavLinkMatch.All"><Icon Name="dashboard" /><span>Dashboard</span></NavLink>
+        <NavLink href="/folders"><Icon Name="folder" /><span>Folders</span></NavLink>
+        <NavLink href="/history"><Icon Name="history" /><span>History</span></NavLink>
+        <NavLink href="/logs"><Icon Name="logs" /><span>Logs</span></NavLink>
+        <NavLink href="/settings"><Icon Name="settings" /><span>Settings</span></NavLink>
+    </nav>
+    <main id="main" class="main" tabindex="-1">
+        <ErrorBoundary @ref="_errors">
+            <ChildContent>@Body</ChildContent>
+            <ErrorContent>
+                <div class="notice error" role="alert">
+                    <p>Something went wrong on this page. The service keeps running; the log has the details.</p>
+                    <button type="button" class="button" @onclick="() => _errors?.Recover()">Try again</button>
+                </div>
+            </ErrorContent>
+        </ErrorBoundary>
+    </main>
+</div>
+
+@code {
+    private ErrorBoundary? _errors;
+
+    [Inject]
+    private NavigationManager Nav { get; set; } = default!;
+
+    protected override void OnParametersSet() => _errors?.Recover();
+}

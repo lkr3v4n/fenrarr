@@ -17,6 +17,24 @@ namespace Fenrarr.Infrastructure.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("Fenrarr.Core.AdminAccount", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SecurityStamp")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Admin");
+                });
+
             modelBuilder.Entity("Fenrarr.Core.FolderPassword", b =>
                 {
                     b.Property<int>("Id")
@@ -44,6 +62,9 @@ namespace Fenrarr.Infrastructure.Data.Migrations
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("ArchivePresent")
                         .HasColumnType("INTEGER");
 
                     b.Property<long>("BytesWritten")
@@ -245,6 +266,9 @@ namespace Fenrarr.Infrastructure.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("GlobalConcurrency")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("HistoryRetentionDays")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("LogRetentionDays")

@@ -1,0 +1,26 @@
+<span class="badge @Style">@Text</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public Job Job { get; set; } = default!;
+
+    private string Text => Job.State switch
+    {
+        JobState.Pending => "Arriving",
+        JobState.WaitingForVolumes => "Waiting",
+        JobState.Completed when Job.HasWarning => "Done, warning",
+        JobState.Completed => "Done",
+        JobState.Cancelled when Job.CancelReason == CancelReason.AlreadyPresent => "Skipped",
+        JobState.Cancelled when Job.CancelReason == CancelReason.Removed => "Removed",
+        _ => Job.State.ToString(),
+    };
+
+    private string Style => Job.State switch
+    {
+        JobState.Completed when !Job.HasWarning => "ok",
+        JobState.Completed or JobState.WaitingForVolumes => "warn",
+        JobState.Failed => "bad",
+        JobState.Extracting => "busy",
+        _ => "",
+    };
+}

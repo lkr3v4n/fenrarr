@@ -1,0 +1,29 @@
+@* The first click asks, the second one acts. *@
+<button type="button" class="button @(_asking ? "danger" : Class)" @onclick="ClickAsync" @onblur="() => _asking = false">
+    @(_asking ? Question : Text)
+</button>
+
+@code {
+    private bool _asking;
+
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = "";
+
+    [Parameter]
+    public string Question { get; set; } = "Sure?";
+
+    [Parameter]
+    public string Class { get; set; } = "";
+
+    [Parameter]
+    public EventCallback OnConfirm { get; set; }
+
+    private async Task ClickAsync()
+    {
+        _asking = !_asking;
+        if (!_asking)
+        {
+            await OnConfirm.InvokeAsync();
+        }
+    }
+}

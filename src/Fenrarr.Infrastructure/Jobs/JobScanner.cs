@@ -8,7 +8,7 @@ namespace Fenrarr.Infrastructure.Jobs;
 
 /// <summary>Compares what is on disk with the known jobs, and moves jobs up to the point where they are queued.</summary>
 public sealed class JobScanner(
-    JobStore store, DataRoot dataRoot, StabilityTracker stability, ScheduleSignal schedule, TimeProvider time, ILogger<JobScanner> logger)
+    JobStore store, DataRoot dataRoot, StabilityTracker stability, ScheduleSignal schedule, FolderStatus status, TimeProvider time, ILogger<JobScanner> logger)
 {
     private sealed record Found(string Directory, ArchiveSet Set, List<VolumeFile> Files, string Fingerprint)
     {
@@ -18,7 +18,7 @@ public sealed class JobScanner(
     }
 
     private sealed record Known(
-        long Id, string Directory, string SetKey, string Fingerprint, JobState State, CancelReason CancelReason, bool HoldSet, DateTime? WaitingSince);
+        long Id, string Directory, string SetKey, string Fingerprint, JobState State, CancelReason CancelReason, bool HoldSet, DateTime? WaitingSince, bool ArchivePresent);
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;
 
@@ -70,6 +70,7 @@ public sealed class JobScanner(
         {
             if (!Directory.Exists(folder.Path) || !dataRoot.Contains(folder.Path))
             {
+                status.Report(folder.Id, "The folder is missing or leads outside the data root.");
                 logger.LogWarning("Folder {Folder} is missing or leads outside the data root. It will be tried again", folder.Path);
                 return null;
             }
@@ -82,6 +83,7 @@ public sealed class JobScanner(
                     logger.LogWarning("Cannot read {Directory}", SafeText.Printable(directory));
                 }
 
+                status.Report(folder.Id, all.Unreadable.Count == 0 ? null : $"{all.Unreadable.Count} subfolder(s) cannot be read.");
                 return all;
             }
 
@@ -103,6 +105,7 @@ public sealed class JobScanner(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            status.Report(folder.Id, "The folder cannot be read.");
             logger.LogWarning("Cannot read folder {Folder}: {Reason}. It will be tried again", folder.Path, ex.Message);
             return null;
         }
@@ -141,10 +144,11 @@ public sealed class JobScanner(
             return settled;
         }
 
-        var latest = (await db.Jobs.Where(j => j.FolderId == folderId)
+        var all = await db.Jobs.Where(j => j.FolderId == folderId)
                 .Select(j => new Known(j.Id, j.Directory, j.SetKey, j.Fingerprint, j.State, j.CancelReason, j.HoldSet,
-                    j.State == JobState.WaitingForVolumes ? j.StateChangedUtc : null))
-                .ToListAsync())
+                    j.State == JobState.WaitingForVolumes ? j.StateChangedUtc : null, j.ArchivePresent))
+                .ToListAsync();
+        var latest = all
             .GroupBy(j => (j.Directory, j.SetKey))
             .ToDictionary(g => g.Key, g => g.MaxBy(j => j.Id)!);
 
@@ -179,6 +183,17 @@ public sealed class JobScanner(
             else if (gone.HoldSet)
             {
                 (await db.Jobs.FindAsync(gone.Id))!.HoldSet = false;
+            }
+        }
+
+        // Directories that are skipped because of the recursive setting may still hold their archives.
+        bool IsCovered(string directory) => folder.Recursive || directory.Equals(folder.Path, PathRules.Comparison);
+        foreach (var known in all.Where(k => IsCovered(k.Directory) && wasListed(k.Directory)))
+        {
+            var isPresent = latest[(known.Directory, known.SetKey)].Id == known.Id && present.Contains((known.Directory, known.SetKey));
+            if (isPresent != known.ArchivePresent)
+            {
+                (await db.Jobs.FindAsync(known.Id))!.ArchivePresent = isPresent;
             }
         }
 

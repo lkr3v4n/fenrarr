@@ -23,6 +23,9 @@ public sealed class ServiceSettings
 
     public int LogRetentionDays { get; set; } = 14;
 
+    /// <summary>Zero keeps history forever.</summary>
+    public int HistoryRetentionDays { get; set; } = 90;
+
     public ExtractionLimits ToLimits() => new()
     {
         MaxTotalBytes = MaxTotalBytes,
@@ -41,6 +44,7 @@ public sealed class ServiceSettings
         { MaxTotalBytes: < 1 } or { MaxEntries: < 1 } or { MaxExpansionRatio: < 1 } => "The extraction limits must be at least 1.",
         { FreeSpaceReserveBytes: < 0 } => "The free space reserve cannot be negative.",
         { LogRetentionDays: < 1 } => "Logs must be kept for at least 1 day.",
+        { HistoryRetentionDays: < 0 } => "History retention cannot be negative.",
         _ => null,
     };
 }

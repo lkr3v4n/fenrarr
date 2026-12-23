@@ -21,6 +21,8 @@ public sealed class FenrarrDbContext(DbContextOptions<FenrarrDbContext> options)
 
     public DbSet<ServiceSettings> Settings => Set<ServiceSettings>();
 
+    public DbSet<AdminAccount> Admin => Set<AdminAccount>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         // SQLite does not keep the kind. Every stored time is UTC.
@@ -58,6 +60,7 @@ public sealed class FenrarrDbContext(DbContextOptions<FenrarrDbContext> options)
             produced.HasIndex(p => p.Path);
         });
 
+        modelBuilder.Entity<AdminAccount>().Property(a => a.Id).ValueGeneratedNever();
         modelBuilder.Entity<ServiceSettings>().Property(s => s.Id).ValueGeneratedNever();
     }
 

@@ -1,0 +1,64 @@
+@page "/login"
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@layout AuthLayout
+@inject AdminService Admin
+@inject LoginThrottle Throttle
+@inject NavigationManager Nav
+@inject ILogger<Login> Logger
+<PageTitle>Log in · Fenrarr</PageTitle>
+<h1>Log in</h1>
+<form method="post" @formname="login" @onsubmit="SubmitAsync">
+    <AntiforgeryToken />
+    <label for="password">Admin password</label>
+    <input id="password" name="Password" type="password" autocomplete="current-password" required autofocus maxlength="@AdminService.MaxPasswordLength" />
+    @if (_problem is not null)
+    {
+        <p class="notice error" role="alert">@_problem</p>
+    }
+    <button type="submit" class="button primary wide">Log in</button>
+</form>
+
+@code {
+    private string? _problem;
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromForm(FormName = "login", Name = "Password")]
+    private string? Password { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (Admin.NeedsSetup)
+        {
+            Nav.NavigateTo("/setup");
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        var address = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        if (Throttle.IsBlocked(address))
+        {
+            _problem = "Too many attempts. Wait a minute and try again.";
+            return;
+        }
+
+        if (await Admin.SignInAsync(Password) is not { } user)
+        {
+            Throttle.Fail(address);
+            Logger.LogWarning("Failed login from {Address}", address);
+            _problem = "That password is not right.";
+            return;
+        }
+
+        await HttpContext.SignInAsync(user, new AuthenticationProperties { IsPersistent = true });
+
+        // Only paths on this server, so that a prepared link cannot lead elsewhere after the login.
+        Nav.NavigateTo(ReturnUrl is ['/', not ('/' or '\\'), ..] ? ReturnUrl : "/");
+    }
+}

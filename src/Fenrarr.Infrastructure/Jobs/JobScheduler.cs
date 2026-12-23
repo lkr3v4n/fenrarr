@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Fenrarr.Infrastructure.Jobs;
 
 /// <summary>Starts queued jobs, oldest first, within the global and per-folder limits.</summary>
-public sealed class JobScheduler(JobStore store, JobProcessor processor, ScheduleSignal signal, TimeProvider time) : IDisposable
+public sealed class JobScheduler(JobStore store, JobProcessor processor, ScheduleSignal signal, TimeProvider time)
 {
     private sealed class Running(int folderId) : IProgress<ExtractionProgress>
     {
@@ -22,6 +22,8 @@ public sealed class JobScheduler(JobStore store, JobProcessor processor, Schedul
     }
 
     private readonly ConcurrentDictionary<long, Running> _running = new();
+
+    /// <summary>Has no timer, so it needs no disposal, and the service can be stopped more than once.</summary>
     private readonly CancellationTokenSource _stopping = new();
 
     public IReadOnlyDictionary<long, ExtractionProgress> Progress => _running.ToDictionary(r => r.Key, r => r.Value.Progress);
@@ -69,8 +71,6 @@ public sealed class JobScheduler(JobStore store, JobProcessor processor, Schedul
         await _stopping.CancelAsync();
         await WhenIdleAsync();
     }
-
-    public void Dispose() => _stopping.Dispose();
 
     private async Task<long?> ClaimNextAsync(FenrarrDbContext db)
     {
