@@ -1,0 +1,28 @@
+services:
+  fenrarr:
+    image: ghcr.io/lkr3v4n/fenrarr:latest
+    # To build it yourself, replace the line above with: build: .
+    container_name: fenrarr
+    # Unraid's nobody:users. Both folders below must be writable by this user.
+    user: "99:100"
+    ports:
+      - "8080:8080"
+    environment:
+      TZ: Etc/UTC
+      UMASK: "002"
+      # Optional. Without it, the first start prints a setup code: docker logs fenrarr
+      # FENRARR_ADMIN_PASSWORD: change-me-please
+    volumes:
+      - /mnt/user/appdata/fenrarr:/config
+      # The parent of all watched folders. Archives and results must be under the same mapping.
+      - /mnt/user/downloads:/data
+    # Some archives need a lot of memory, and hostile ones ask for it. Do not remove this limit.
+    mem_limit: 4g
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped

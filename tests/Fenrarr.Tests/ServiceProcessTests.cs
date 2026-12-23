@@ -39,6 +39,9 @@ public class ServiceProcessTests : Workspace
             ["ASPNETCORE_URLS"] = "http://127.0.0.1:0",
             ["Fenrarr__ConfigPath"] = _options.ConfigPath,
             ["Fenrarr__DataPath"] = Root,
+            ["UMASK"] = "027",
+            ["FENRARR_ADMIN_PASSWORD"] = "", // Unraid passes empty variables.
+            ["FENRARR_RESET_PASSWORD"] = "",
             ["Fenrarr__UseWatcher"] = useWatcher.ToString(),
             ["Fenrarr__Settings__StabilityPeriod"] = "00:00:01",
             ["Fenrarr__Settings__RescanInterval"] = rescan,
@@ -170,6 +173,15 @@ public class ServiceProcessTests : Workspace
         await WaitForStateAsync(JobState.Completed);
         Assert.Equal(["aes"], Names(Out).Except([EntryPathValidator.StagingFolderName]));
 
+        if (!OperatingSystem.IsWindows())
+        {
+            const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            Assert.Equal(ownerOnly | UnixFileMode.GroupRead | UnixFileMode.GroupExecute, File.GetUnixFileMode(Path.Combine(Out, "aes")));
+            Assert.Equal(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead, File.GetUnixFileMode(Path.Combine(Out, "aes", "small.txt")));
+            Assert.Equal(ownerOnly, File.GetUnixFileMode(_options.KeysPath));
+        }
+
         Kill();
         lock (_output)
         {
@@ -179,6 +191,21 @@ public class ServiceProcessTests : Workspace
         var logs = Directory.GetFiles(_options.LogsPath);
         Assert.NotEmpty(logs);
         Assert.All(logs, l => Assert.DoesNotContain("Unique-Secret-2", File.ReadAllText(l)));
+    }
+
+    [Fact]
+    public async Task Bad_configuration_ends_with_a_plain_message()
+    {
+        _options.ConfigPath = Path.Combine(In, "file");
+        File.WriteAllText(_options.ConfigPath, "not a folder");
+        Start(useWatcher: false, rescan: "01:00:00");
+        await _service!.WaitForExitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(1, _service.ExitCode);
+        lock (_output)
+        {
+            Assert.Contains("Fenrarr cannot start.", _output.ToString());
+            Assert.DoesNotContain("   at ", _output.ToString());
+        }
     }
 
     [Fact]

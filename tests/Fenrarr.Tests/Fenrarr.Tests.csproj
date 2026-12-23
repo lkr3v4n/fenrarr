@@ -10,6 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Content Include="..\..\Dockerfile;..\..\compose.yaml;..\..\ca_profile.xml;..\..\templates\fenrarr.xml" Link="Release\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\src\Fenrarr.Infrastructure\Fenrarr.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Fenrarr.Web\Fenrarr.Web.csproj" />

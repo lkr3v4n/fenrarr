@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>Home of Fenrarr, which watches folders and safely extracts the archives that land in them.</Profile>
+  <Icon>https://raw.githubusercontent.com/lkr3v4n/fenrarr/main/templates/fenrarr.png</Icon>
+  <WebPage>https://github.com/lkr3v4n/fenrarr</WebPage>
+</CommunityApplications>

@@ -1,7 +1,7 @@
 # Fenrarr
 
-Self-hosted service for Unraid that watches directories and extracts zip and rar archives. Built in phases; see
-`README.md` once Phase 4 adds it. Phases 1 (core extraction, CLI), 2 (the service) and 3 (web UI) exist so far.
+Self-hosted service for Unraid that watches directories and extracts zip and rar archives. `README.md`
+is for users; this file is for development.
 
 ## Commands
 - Build: `dotnet build`
@@ -16,6 +16,9 @@ Self-hosted service for Unraid that watches directories and extracts zip and rar
   setup code is on the console.
 - New migration: `dotnet tool restore`, then
   `dotnet ef migrations add <Name> -p src/Fenrarr.Infrastructure -s src/Fenrarr.Web -o Data/Migrations`
+- Image: `docker build -t fenrarr:check .`, then `scripts/check-image.sh fenrarr:check` runs it with the options from
+  `compose.yaml` and checks it. The image has no shell, so inspect its volumes from another container.
+- Release: set the version in `Directory.Build.props` and both `ARG VERSION` lines, then the user pushes a `v1.2.3` tag
 - Linux behaviour (mounts, links, paths) must also be tested in `mcr.microsoft.com/dotnet/sdk:10.0` as `--user 99:100`
 
 ## Architecture
@@ -28,9 +31,12 @@ Self-hosted service for Unraid that watches directories and extracts zip and rar
 - `src/Fenrarr.Web`: composition root, thin background loops, and the Blazor UI (Interactive Server, no prerendering).
   - `Security`: single admin login, setup code, throttling, origin check. The fallback policy closes every endpoint that
     is not marked `[AllowAnonymous]`.
+  - `Hosting`: umask, folder checks and the `--healthcheck` option, because the image has no shell or curl.
   - `Components`: pages call the services above and hold no rules. Login, setup and password are static pages, because
     only a normal response can set cookies. `LivePage` reloads on `JobStore.Changed`.
 - `tools/Fenrarr.Cli`: manual harness for one archive.
+- `Dockerfile`, `compose.yaml` and `templates/fenrarr.xml` must agree on port, paths, variables and user.
+  `ReleaseTests` checks this.
 - Pipeline: watcher + rescan -> stability check -> volume grouping -> persisted queue -> scheduler -> extract to staging
   -> move into place -> post-action
 
@@ -45,12 +51,15 @@ Self-hosted service for Unraid that watches directories and extracts zip and rar
   the scanner will extract them again.
 - File events are only a hint. Everything must work with `UseWatcher` off.
 - Never overwrite existing files.
-- Post-actions (move, delete) run only when `IntegrityVerified` is true and the job has no warnings. Encrypted RAR5 is never verified, because
-  SharpCompress does not check those checksums.
+- Post-actions (move, delete) run only when `IntegrityVerified` is true and the job has no warnings. Encrypted RAR5 is
+  never verified, because SharpCompress does not check those checksums.
 - Show file, entry and archive names through `SafeText.Printable`. Never send stored passwords to the browser.
 - No inline scripts or styles: the content security policy blocks them.
 - Delete a job only through `HistoryCleaner`: its record may be all that stops an archive from being extracted again.
 - Never log passwords or pass on library exception messages. Types that hold passwords are classes, not records.
+- SharpCompress refuses RAR5 dictionaries over 64 MiB by default. Fenrarr allows 1 GiB, and relies on the container's
+  memory limit to stop hostile ones. Do not raise one without the other.
+- An empty environment variable means "not set", because Unraid passes every field.
 - Keep SharpCompress off 1.0.0: it is a deprecated mis-publish of old code. Read its advisories before upgrading.
 - Tests use temporary directories only. Do not skip or fake a required test. Ask before adding a major dependency.
-- Work one phase at a time, commit locally, never push.
+- Commit locally, never push.
